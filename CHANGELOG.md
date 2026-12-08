@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+## [0.2.1-rc.0] - 2026-12-08
+
+公開の仕組みの確かめのためのプレリリース（dist-tag `rc`）。SDK の中身は 0.2.0 と同じ。
+
+### Changed
+
+- npm への公開を、トークン（`NPM_TOKEN`）から trusted publishing（GitHub の OIDC）に替えた。確かめの job は公開の権利を持たず、公開する版があるときだけ、公開の job が GitHub の `npm` 環境の承認のあとに tarball を出す。provenance は自動で付く
+
 ## [0.2.0] - 2026-09-02
 
 投入前プレビュー対応。後方互換のマイナーリリース（既存 API に破壊的変更なし）。
