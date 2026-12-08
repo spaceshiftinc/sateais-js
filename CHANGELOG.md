@@ -12,7 +12,7 @@
 
 ### Changed
 
-- npm への公開を、トークン（`NPM_TOKEN`）から trusted publishing（GitHub の OIDC）に替えた。公開の job は GitHub の `npm` 環境で動き、承認者の承認のあとに公開する。provenance は自動で付く
+- npm への公開を、トークン（`NPM_TOKEN`）から trusted publishing（GitHub の OIDC）に替えた。確かめの job は公開の権利を持たず、公開する版があるときだけ、公開の job が GitHub の `npm` 環境の承認のあとに tarball を出す。provenance は自動で付く
 
 ## [0.2.0] - 2026-09-02
 

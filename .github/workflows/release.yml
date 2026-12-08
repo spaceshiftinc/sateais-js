@@ -4,7 +4,8 @@
 # version が prerelease（例 0.1.0-rc.0）なら dist-tag をその識別子（rc）に、
 # 安定版なら latest にして publish する（プレリリースで latest を汚さない）。
 # npm へはトークンを持たず、trusted publishing（GitHub の OIDC）で公開する。
-# provenance は trusted publishing が自動で付ける。公開のたびに `npm` 環境の承認が要る。
+# 確かめの job は公開の権利を持たない。公開する版があるときだけ、公開の job が
+# `npm` 環境の承認のあとに、確かめの job が作った tarball を出す（provenance は自動）。
 name: Release
 run-name: Release → npm (${{ github.ref_name }})
 
@@ -17,14 +18,16 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write # v<version> タグの push に必要
-  id-token: write # trusted publishing（OIDC）と provenance に必要
+  contents: read
 
 jobs:
-  release:
-    name: publish to npm (with republish guard)
+  verify:
+    name: verify and pack (with republish guard)
     runs-on: ubuntu-latest
-    environment: npm
+    outputs:
+      version: ${{ steps.guard.outputs.version }}
+      dist_tag: ${{ steps.guard.outputs.dist_tag }}
+      published: ${{ steps.guard.outputs.published }}
     steps:
       - uses: actions/checkout@v4
 
@@ -33,11 +36,6 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          registry-url: https://registry.npmjs.org
-
-      # trusted publishing には npm 11.5.1 以上が要る
-      - name: Update npm
-        run: npm install -g npm@^11.5.1
 
       - name: Install dependencies
         run: npm ci
@@ -81,14 +79,51 @@ jobs:
             echo "version ${VERSION} not on npm — will publish"
           fi
 
-      - name: Publish to npm
+      - name: Pack
         if: steps.guard.outputs.published == 'true'
-        run: npm publish --access public --tag "${{ steps.guard.outputs.dist_tag }}"
+        run: npm pack --ignore-scripts
+
+      - name: Upload tarball
+        if: steps.guard.outputs.published == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: sateais-sdk-*.tgz
+          if-no-files-found: error
+
+  publish:
+    name: publish to npm
+    needs: verify
+    if: needs.verify.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: write # v<version> タグの push に必要
+      id-token: write # trusted publishing（OIDC）と provenance に必要
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # trusted publishing には npm 11.5.1 以上が要る
+      - name: Update npm
+        run: npm install -g npm@11.21.3
+
+      - name: Download tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: package
+
+      - name: Publish to npm
+        run: npm publish ./sateais-sdk-${{ needs.verify.outputs.version }}.tgz --ignore-scripts --access public --tag "${{ needs.verify.outputs.dist_tag }}"
 
       - name: Tag v<version>
-        if: steps.guard.outputs.published == 'true'
         run: |
-          VERSION="${{ steps.guard.outputs.version }}"
+          VERSION="${{ needs.verify.outputs.version }}"
           TAG="v${VERSION}"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
