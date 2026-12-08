@@ -118,17 +118,20 @@ CI/CD は GitHub Actions で自動化されています。
 5. 公開後に `v<version>` タグを自動付与
 
 > `main` マージ＝リリースです。公開したい変更は必ず手順 1 で version を上げてください。
-> `NPM_TOKEN` を GitHub Secrets に登録しておく必要があります。
+> npm へはトークンを使わず、trusted publishing（GitHub の OIDC）で公開します。npm の `@sateais/sdk` の
+> Trusted Publisher に `spaceshiftinc/sateais-js`・`release.yml`・環境 `npm` が登録されている必要があります。
+> 公開の job は GitHub の `npm` 環境で動くので、承認者の承認のあとに公開されます。
 
-### dist-tag / provenance の自動切替
+### dist-tag の自動切替
 
-publish 時の dist-tag と provenance は、`version` の形から自動で決まります
+publish 時の dist-tag は、`version` の形から自動で決まります
 （[.github/workflows/release.yml](../.github/workflows/release.yml)）:
 
 - **プレリリース版**（`0.1.0-rc.1` のように `-` を含む）: dist-tag はその識別子（例 `rc` →
-  `npm i @sateais/sdk@rc`）。`latest` は汚さない。provenance は付与しない
-  （private リポジトリでは provenance publish が失敗するため）
-- **安定版**: dist-tag は `latest`、`--provenance` 付き（公開には public リポジトリが必要）
+  `npm i @sateais/sdk@rc`）。`latest` は汚さない
+- **安定版**: dist-tag は `latest`
+
+provenance は、どちらも trusted publishing が自動で付けます。
 
 ### CI/CD トリガ一覧
 

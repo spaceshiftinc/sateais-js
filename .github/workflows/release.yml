@@ -3,8 +3,8 @@
 # 据え置きのままなら publish をスキップし、二重公開を防ぐ。
 # version が prerelease（例 0.1.0-rc.0）なら dist-tag をその識別子（rc）に、
 # 安定版なら latest にして publish する（プレリリースで latest を汚さない）。
-# provenance は安定版（latest）publish のみ付与する。npm provenance は public
-# リポジトリでないと失敗するため、private のまま出す prerelease では付けない。
+# npm へはトークンを持たず、trusted publishing（GitHub の OIDC）で公開する。
+# provenance は trusted publishing が自動で付ける。公開のたびに `npm` 環境の承認が要る。
 name: Release
 run-name: Release → npm (${{ github.ref_name }})
 
@@ -18,12 +18,13 @@ concurrency:
 
 permissions:
   contents: write # v<version> タグの push に必要
-  id-token: write # npm provenance に必要
+  id-token: write # trusted publishing（OIDC）と provenance に必要
 
 jobs:
   release:
     name: publish to npm (with republish guard)
     runs-on: ubuntu-latest
+    environment: npm
     steps:
       - uses: actions/checkout@v4
 
@@ -33,6 +34,10 @@ jobs:
           node-version: 24
           cache: npm
           registry-url: https://registry.npmjs.org
+
+      # trusted publishing には npm 11.5.1 以上が要る
+      - name: Update npm
+        run: npm install -g npm@^11.5.1
 
       - name: Install dependencies
         run: npm ci
@@ -62,14 +67,11 @@ jobs:
           if [[ "$VERSION" == *-* ]]; then
             PRE="${VERSION#*-}"        # 0.1.0-rc.0 -> rc.0
             DIST_TAG="${PRE%%.*}"      # rc.0 -> rc
-            PROVENANCE=""              # prerelease は provenance 無し（private 維持のため）
           else
             DIST_TAG="latest"
-            PROVENANCE="--provenance"  # 安定版のみ provenance（要 public リポジトリ）
           fi
           echo "dist_tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
-          echo "provenance=$PROVENANCE" >> "$GITHUB_OUTPUT"
-          echo "resolved dist-tag: $DIST_TAG / provenance: ${PROVENANCE:-none}"
+          echo "resolved dist-tag: $DIST_TAG"
           # npm 上に同一バージョンが既に存在すれば publish をスキップ
           if npm view "@sateais/sdk@${VERSION}" version >/dev/null 2>&1; then
             echo "published=false" >> "$GITHUB_OUTPUT"
@@ -81,9 +83,7 @@ jobs:
 
       - name: Publish to npm
         if: steps.guard.outputs.published == 'true'
-        run: npm publish --access public --tag "${{ steps.guard.outputs.dist_tag }}" ${{ steps.guard.outputs.provenance }}
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public --tag "${{ steps.guard.outputs.dist_tag }}"
 
       - name: Tag v<version>
         if: steps.guard.outputs.published == 'true'
