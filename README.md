@@ -158,8 +158,8 @@ const geojson = await client.jobs.wait(jobId, {
 > などの終端ステータス（未知のステータスを含む）では `JobFailedError` を送出して
 > ポーリングを止めます。`timeoutMs` は未指定で無制限です。
 >
-> 計画停止の間も `jobs.wait` は例外にならず、`Retry-After` と `intervalMs` の大きいほうだけ
-> 待って続けます（`timeoutMs` には数えます）。
+> 計画停止の間も `jobs.wait` は例外にならず、`Retry-After`（1 時間まで）と `intervalMs` の
+> 大きいほうだけ待って続けます（`timeoutMs` には数えます）。
 
 ### 例外
 

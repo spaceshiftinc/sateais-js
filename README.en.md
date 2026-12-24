@@ -163,7 +163,7 @@ const geojson = await client.jobs.wait(jobId, {
 > (including unknown statuses). `timeoutMs` is unlimited when omitted.
 >
 > During planned maintenance `jobs.wait` does not throw: it keeps waiting, sleeping for
-> the larger of `Retry-After` and `intervalMs` (this time counts toward `timeoutMs`).
+> the larger of `Retry-After` (capped at one hour) and `intervalMs` (this time counts toward `timeoutMs`).
 
 ### Exceptions
 

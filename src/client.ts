@@ -66,8 +66,8 @@ export interface WaitOptions {
 /** `jobs.wait` の既定のポーリング間隔（ミリ秒） */
 const DEFAULT_INTERVAL_MS = 30_000;
 
-/** `setTimeout` が受け取れる最長（ミリ秒）。超えると即時に発火してしまう */
-const MAX_TIMER_MS = 2_147_483_647;
+/** `Retry-After` に従って 1 回に待つ最長（ミリ秒）。予定より早い再開に気づくため、1 時間で確かめ直す */
+const MAX_RETRY_AFTER_MS = 3_600_000;
 
 /** スリープ */
 const sleep = (ms: number): Promise<void> =>
@@ -360,7 +360,7 @@ export class JobsResource {
    * `timeoutMs` を超過した場合は {@link JobTimeoutError} を送出する。
    *
    * 計画停止の応答（`503` `MAINTENANCE`）が返っても、ジョブは失敗にせず待ち続ける。
-   * その間は `Retry-After` と `intervalMs` の大きいほうだけ待ち、`onPoll` は呼ばれない。
+   * その間は `Retry-After`（1 時間まで）と `intervalMs` の大きいほうだけ待ち、`onPoll` は呼ばれない。
    *
    * @param jobId ジョブ UUID
    * @param options ポーリング間隔・タイムアウト・コールバック
@@ -393,7 +393,7 @@ export class JobsResource {
           if (!(error instanceof MaintenanceError)) throw error;
           const retryAfterMs = (error.retryAfter ?? 0) * 1_000;
           await sleepWithinTimeout(
-            Math.min(Math.max(intervalMs, retryAfterMs), MAX_TIMER_MS),
+            Math.max(intervalMs, Math.min(retryAfterMs, MAX_RETRY_AFTER_MS)),
           );
         }
       }

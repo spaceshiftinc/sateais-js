@@ -14,7 +14,7 @@
 ### Changed
 
 - `jobs.wait` の `intervalMs` の既定を 60 秒から 30 秒に変更。指定した値は今のまま効く
-- `jobs.wait` は、計画停止の応答が返ってもジョブを失敗にせず、`Retry-After` と `intervalMs` の大きいほうだけ待って続ける。`timeoutMs` は守る。ほかの 5xx は今のまま例外になる
+- `jobs.wait` は、計画停止の応答が返ってもジョブを失敗にせず、`Retry-After`（1 時間まで）と `intervalMs` の大きいほうだけ待って続ける。`timeoutMs` は守る。ほかの 5xx は今のまま例外になる
 
 ## [0.2.1-rc.0] - 2026-12-08
 
