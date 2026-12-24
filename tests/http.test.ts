@@ -7,6 +7,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Client } from "../src/client";
 import {
   AuthenticationError,
   InsufficientCreditsError,
@@ -39,6 +40,7 @@ const makeClient = (
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("parseJsonSafe", () => {
@@ -133,6 +135,50 @@ describe("HttpApiClient: ヘッダ・URL・ボディ", () => {
     const [, init] = fetchMock.mock.calls[0];
     expect(init.headers["User-Agent"]).toMatch(/^sateais-js\/\d+\.\d+\.\d+/);
     expect(init.headers["User-Agent"]).toBe(`sateais-js/${VERSION}`);
+  });
+
+  it("ブラウザの外では X-SateAIs-Client を既定で送る", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(makeResponse(200, "{}"));
+    await makeClient(fetchMock).getJob("job-1");
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init.headers["X-SateAIs-Client"]).toBe(`sateais-js/${VERSION}`);
+  });
+
+  it.each(["document", "WorkerGlobalScope"])(
+    "ブラウザ（%s がある環境）では既定で送らない（今の API の CORS が許さない）",
+    async (name) => {
+      vi.stubGlobal(name, {});
+      const fetchMock = vi.fn().mockResolvedValue(makeResponse(200, "{}"));
+      await makeClient(fetchMock).getJob("job-1");
+
+      const [, init] = fetchMock.mock.calls[0];
+      expect(init.headers).not.toHaveProperty("X-SateAIs-Client");
+    },
+  );
+
+  it("process.versions.node の無い環境（ブラウザの polyfill など）では既定で送らない", async () => {
+    vi.stubGlobal("process", { env: {}, versions: {} });
+    const fetchMock = vi.fn().mockResolvedValue(makeResponse(200, "{}"));
+    await makeClient(fetchMock).getJob("job-1");
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init.headers).not.toHaveProperty("X-SateAIs-Client");
+  });
+
+  it("sendClientHeader の指定は環境の判定より優先される", async () => {
+    const sent = async (sendClientHeader: boolean) => {
+      const fetchMock = vi.fn().mockResolvedValue(makeResponse(200, "{}"));
+      await new Client({
+        apiKey: "k",
+        fetch: fetchMock,
+        sendClientHeader,
+      }).jobs.status("j1");
+      return "X-SateAIs-Client" in fetchMock.mock.calls[0][1].headers;
+    };
+    expect(await sent(false)).toBe(false);
+    vi.stubGlobal("document", {});
+    expect(await sent(true)).toBe(true);
   });
 
   it("submitAnalysis は POST /analyze/{endpoint} に JSON ボディを送る", async () => {

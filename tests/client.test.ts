@@ -444,4 +444,17 @@ describe("JobsResource.wait（fake timers）", () => {
     await promise;
     expect(fake.getJob).toHaveBeenCalledTimes(2);
   });
+
+  it("既定のポーリング間隔は 30 秒", async () => {
+    fake.getJob
+      .mockResolvedValueOnce(jobStatus("pending"))
+      .mockResolvedValueOnce(jobStatus("completed"));
+    fake.getJobResult.mockResolvedValue(GEOJSON);
+
+    const promise = client.jobs.wait("j1");
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(fake.getJob).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(promise).resolves.toEqual(GEOJSON);
+  });
 });
