@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- 計画停止の応答（503 `MAINTENANCE`）を表す例外 `MaintenanceError` を追加。`SateaisApiError` のサブクラスなので、今の `instanceof SateaisApiError` はそのまま効く。`retryAfter` で `Retry-After` を秒の数で読める（秒と HTTP の日付の両方を受け、無い・読めないときは `undefined`）。投入は、二重の投入を避けるため自動で送り直さない
+- 実行元の名乗り `X-SateAIs-Client: sateais-js/<version>` を送る。既定で送るのは Node.js 互換の環境だけで、ブラウザでは送らない。今の API の CORS が許すヘッダは `Authorization` と `Content-Type` だけで、ブラウザで送ると事前の確かめ（preflight）で全部の呼び出しが落ちるため。`new Client({ sendClientHeader: true })` / `false` で選べる
+
+### Changed
+
+- `jobs.wait` の `intervalMs` の既定を 60 秒から 30 秒に変更。指定した値は今のまま効く
+- `jobs.wait` は、計画停止の応答が返ってもジョブを失敗にせず、`Retry-After` と `intervalMs` の大きいほうだけ待って続ける。`timeoutMs` は守る。ほかの 5xx は今のまま例外になる
+
 ## [0.2.1-rc.0] - 2026-12-08
 
 公開の仕組みの確かめのためのプレリリース（dist-tag `rc`）。SDK の中身は 0.2.0 と同じ。

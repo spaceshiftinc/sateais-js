@@ -23,6 +23,7 @@ export {
   InsufficientCreditsError,
   NotFoundError,
   RateLimitError,
+  MaintenanceError,
   ResponseParseError,
   JobFailedError,
   JobTimeoutError,
