@@ -191,6 +191,18 @@ describe("jobs.wait: メンテナンス中は待ち続ける（fake timers）", 
     expect(Date.now() - start).toBe(100_000);
   });
 
+  it("setTimeout の上限を超える間隔でも、即時に回り続けない", async () => {
+    fake.getJob
+      .mockResolvedValueOnce(job("processing"))
+      .mockRejectedValue(maintenance(60));
+
+    client.jobs.wait("j1", { intervalMs: 3_000_000_000 }).catch(() => {});
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fake.getJob).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2_147_483_647);
+    expect(fake.getJob).toHaveBeenCalledTimes(2);
+  });
+
   it.each([3_601, 86_400, Number.MAX_SAFE_INTEGER])(
     "Retry-After %i 秒でも 1 時間で確かめ直す",
     async (retryAfter) => {
@@ -206,7 +218,6 @@ describe("jobs.wait: メンテナンス中は待ち続ける（fake timers）", 
       await expect(promise).resolves.toEqual(GEOJSON);
     },
   );
-
 
   it.each([500, 503])(
     "MAINTENANCE でない %i は今のまま送出する",

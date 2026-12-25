@@ -66,6 +66,9 @@ export interface WaitOptions {
 /** `jobs.wait` の既定のポーリング間隔（ミリ秒） */
 const DEFAULT_INTERVAL_MS = 30_000;
 
+/** `setTimeout` が受け取れる最長（ミリ秒）。超えると即時に発火してしまう */
+const MAX_TIMER_MS = 2_147_483_647;
+
 /** `Retry-After` に従って 1 回に待つ最長（ミリ秒）。予定より早い再開に気づくため、1 時間で確かめ直す */
 const MAX_RETRY_AFTER_MS = 3_600_000;
 
@@ -379,7 +382,7 @@ export class JobsResource {
     const sleepWithinTimeout = async (ms: number): Promise<void> => {
       const remaining = timeoutMs - (Date.now() - start);
       if (remaining <= 0) throw new JobTimeoutError({ jobId, timeoutMs });
-      await sleep(Math.min(ms, remaining));
+      await sleep(Math.min(ms, remaining, MAX_TIMER_MS));
     };
 
     /** 読み取りを呼び、計画停止の応答の間は待って呼び直す */
