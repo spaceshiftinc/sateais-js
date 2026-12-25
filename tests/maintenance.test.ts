@@ -187,9 +187,26 @@ describe("jobs.wait: メンテナンス中は待ち続ける（fake timers）", 
       .wait("j1", { timeoutMs: 100_000 })
       .catch((e: unknown) => e);
     await vi.runAllTimersAsync();
-    expect(await promise).toBeInstanceOf(JobTimeoutError);
+    const error = (await promise) as JobTimeoutError;
+    expect(error).toBeInstanceOf(JobTimeoutError);
+    expect(error.message).toContain("API is under maintenance");
     expect(Date.now() - start).toBe(100_000);
   });
+
+  it.each([undefined, 0])(
+    "間隔 0 の指定でも、休まず打ち続けない（Retry-After %s）",
+    async (retryAfter) => {
+      fake.getJob
+        .mockRejectedValueOnce(maintenance(retryAfter))
+        .mockResolvedValue(job("completed"));
+      const start = Date.now();
+
+      const promise = client.jobs.wait("j1", { intervalMs: 0 });
+      await vi.runAllTimersAsync();
+      await promise;
+      expect(Date.now() - start).toBe(1_000);
+    },
+  );
 
   it("setTimeout の上限を超える間隔でも、即時に回り続けない", async () => {
     fake.getJob

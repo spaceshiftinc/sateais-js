@@ -72,6 +72,9 @@ const MAX_TIMER_MS = 2_147_483_647;
 /** `Retry-After` に従って 1 回に待つ最長（ミリ秒）。予定より早い再開に気づくため、1 時間で確かめ直す */
 const MAX_RETRY_AFTER_MS = 3_600_000;
 
+/** 計画停止の間に 1 回に待つ最短（ミリ秒）。`intervalMs` が 0 でも、休まず打ち続けない */
+const MIN_MAINTENANCE_MS = 1_000;
+
 /** スリープ */
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -379,9 +382,14 @@ export class JobsResource {
 
     // タイムアウト判定はスリープ前の経過時間で行う。判定後はデッドラインを
     // 超えない範囲でスリープし、境界ぴったりで完了するジョブも次の周回で拾う。
-    const sleepWithinTimeout = async (ms: number): Promise<void> => {
+    const sleepWithinTimeout = async (
+      ms: number,
+      reason?: string,
+    ): Promise<void> => {
       const remaining = timeoutMs - (Date.now() - start);
-      if (remaining <= 0) throw new JobTimeoutError({ jobId, timeoutMs });
+      if (remaining <= 0) {
+        throw new JobTimeoutError({ jobId, timeoutMs, reason });
+      }
       await sleep(Math.min(ms, remaining, MAX_TIMER_MS));
     };
 
@@ -396,7 +404,12 @@ export class JobsResource {
           if (!(error instanceof MaintenanceError)) throw error;
           const retryAfterMs = (error.retryAfter ?? 0) * 1_000;
           await sleepWithinTimeout(
-            Math.max(intervalMs, Math.min(retryAfterMs, MAX_RETRY_AFTER_MS)),
+            Math.max(
+              intervalMs,
+              MIN_MAINTENANCE_MS,
+              Math.min(retryAfterMs, MAX_RETRY_AFTER_MS),
+            ),
+            "API is under maintenance",
           );
         }
       }

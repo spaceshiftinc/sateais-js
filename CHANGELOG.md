@@ -14,7 +14,12 @@
 ### Changed
 
 - `jobs.wait` の `intervalMs` の既定を 60 秒から 30 秒に変更。指定した値は今のまま効く
-- `jobs.wait` は、計画停止の応答が返ってもジョブを失敗にせず、`Retry-After`（1 時間まで）と `intervalMs` の大きいほうだけ待って続ける。`timeoutMs` は守る。ほかの 5xx は今のまま例外になる
+- `jobs.wait` は、計画停止の応答が返ってもジョブを失敗にせず、`Retry-After`（1 時間まで）と `intervalMs` の大きいほう（1 秒以上）だけ待って続ける。`timeoutMs` は守る。ほかの 5xx は今のまま例外になる
+
+### Fixed
+
+- `jobs.wait` に約 24.8 日を超える `intervalMs` を渡すと、`setTimeout` の上限を超えて休まず打ち続けていた。上限までの長さに収める
+- ブラウザでは `User-Agent` を付けない。今の API の CORS が許すヘッダに無く、`User-Agent` を実際に送るブラウザでは preflight で落ちうるため
 
 ## [0.2.1-rc.0] - 2026-12-08
 

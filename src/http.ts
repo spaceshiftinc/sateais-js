@@ -266,7 +266,9 @@ export class HttpApiClient implements ApiClient {
    *
    * `Content-Type: application/json` はボディを送るリクエスト（POST）にのみ付与する。
    * ボディの無い GET に付けると厳格な WAF / プロキシが弾くことがあるため。
-   * （`User-Agent` はブラウザの禁止ヘッダで fetch に無視されるが、Node では有効。）
+   *
+   * `User-Agent` はサーバー側の環境でだけ付ける。指定した値を実際に送るブラウザでは、
+   * `X-SateAIs-Client` と同じく API の CORS に当たり、preflight で落ちうるため。
    *
    * `X-SateAIs-Client` は、API が実行元の判定に `User-Agent` より優先して使う名乗り。
    *
@@ -276,8 +278,8 @@ export class HttpApiClient implements ApiClient {
     const clientToken = `sateais-js/${VERSION}`;
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.config.apiKey}`,
-      "User-Agent": clientToken,
     };
+    if (isServerRuntime()) headers["User-Agent"] = clientToken;
     if (this.sendClientHeader) headers["X-SateAIs-Client"] = clientToken;
     if (hasBody) headers["Content-Type"] = "application/json";
     return headers;

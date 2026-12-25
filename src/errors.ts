@@ -176,9 +176,10 @@ export class JobTimeoutError extends SateaisError {
   /** タイムアウトしたジョブの UUID。 */
   readonly jobId: string;
 
-  constructor(options: { jobId: string; timeoutMs: number }) {
+  constructor(options: { jobId: string; timeoutMs: number; reason?: string }) {
+    const reason = options.reason ? ` (${options.reason})` : "";
     super(
-      `Timed out after ${options.timeoutMs}ms waiting for job ${options.jobId} to complete`,
+      `Timed out after ${options.timeoutMs}ms waiting for job ${options.jobId} to complete${reason}`,
     );
     this.name = "JobTimeoutError";
     this.jobId = options.jobId;

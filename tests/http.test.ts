@@ -154,6 +154,8 @@ describe("HttpApiClient: ヘッダ・URL・ボディ", () => {
 
       const [, init] = fetchMock.mock.calls[0];
       expect(init.headers).not.toHaveProperty("X-SateAIs-Client");
+      // Firefox などは User-Agent も実際に送るので、同じ理由で付けない
+      expect(init.headers).not.toHaveProperty("User-Agent");
     },
   );
 
