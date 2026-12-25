@@ -19,7 +19,7 @@
 ### Fixed
 
 - `jobs.wait` に約 24.8 日を超える `intervalMs` を渡すと、`setTimeout` の上限を超えて休まず打ち続けていた。上限までの長さに収める
-- ブラウザでは `User-Agent` を付けない。今の API の CORS が許すヘッダに無く、`User-Agent` を実際に送るブラウザでは preflight で落ちうるため
+- ブラウザと、ブラウザの Worker の形をした環境（Cloudflare Workers など）では `User-Agent` を付けない。今の API の CORS が許すヘッダに無く、`User-Agent` を実際に送るブラウザでは preflight で落ちうるため
 
 ## [0.2.1-rc.0] - 2026-12-08
 
