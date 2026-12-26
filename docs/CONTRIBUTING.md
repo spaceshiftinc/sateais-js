@@ -112,23 +112,27 @@ CI/CD は GitHub Actions で自動化されています。
 2. [CHANGELOG.md](../CHANGELOG.md) に変更点を追記（Keep a Changelog 形式）
 3. `develop` にマージ → CI が使い捨て **Verdaccio** で publish → install → ESM/CJS/型解決スモークを実行し、
    パッケージング不整合（`exports` 誤り・`dist`/`.d.ts` 同梱漏れ等）を検出
-4. `develop` → `main` の PR をマージ → npm へ公開（`npm publish --access public`）。
+4. `develop` → `main` の PR をマージ → `npm` 環境の承認 → npm へ公開（`npm publish --access public`）。
    `version` が npm 上に未存在のときだけ publish される（**再公開ガード**。version 据え置きのまま
    main にマージしても二重公開は起きない）
 5. 公開後に `v<version>` タグを自動付与
 
 > `main` マージ＝リリースです。公開したい変更は必ず手順 1 で version を上げてください。
-> `NPM_TOKEN` を GitHub Secrets に登録しておく必要があります。
+> npm へはトークンを使わず、trusted publishing（GitHub の OIDC）で公開します。npm の `@sateais/sdk` の
+> Trusted Publisher に `spaceshiftinc/sateais-js`・`release.yml`・環境 `npm` が登録されている必要があります。
+> 公開する版があるときだけ、公開の job が GitHub の `npm` 環境の承認を待ちます。承認者は、先に通った確かめの
+> job（型・Lint・テスト・pack）の結果を見てから承認します。版を上げない main への push では承認を求めません。
 
-### dist-tag / provenance の自動切替
+### dist-tag の自動切替
 
-publish 時の dist-tag と provenance は、`version` の形から自動で決まります
+publish 時の dist-tag は、`version` の形から自動で決まります
 （[.github/workflows/release.yml](../.github/workflows/release.yml)）:
 
 - **プレリリース版**（`0.1.0-rc.1` のように `-` を含む）: dist-tag はその識別子（例 `rc` →
-  `npm i @sateais/sdk@rc`）。`latest` は汚さない。provenance は付与しない
-  （private リポジトリでは provenance publish が失敗するため）
-- **安定版**: dist-tag は `latest`、`--provenance` 付き（公開には public リポジトリが必要）
+  `npm i @sateais/sdk@rc`）。`latest` は汚さない
+- **安定版**: dist-tag は `latest`
+
+provenance は、どちらも trusted publishing が自動で付けます。
 
 ### CI/CD トリガ一覧
 

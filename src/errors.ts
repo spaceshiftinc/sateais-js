@@ -8,8 +8,9 @@
  * │   ├── ValidationError              （400）
  * │   ├── InsufficientCreditsError     （402）
  * │   ├── NotFoundError                （404 / 410）
- * │   └── RateLimitError               （429）
- * ├── ResponseParseError               （2xx 応答ボディの JSON パース失敗: status）
+ * │   ├── RateLimitError               （429）
+ * │   └── MaintenanceError             （503 MAINTENANCE: retryAfter）
+ * ├── ResponseParseError               （2xx 応答ボディが JSON / zip でない: status）
  * ├── JobFailedError                   （wait() 中に failed: errorCode / errorMessage）
  * └── JobTimeoutError                  （wait() タイムアウト）
  * ```
@@ -96,13 +97,33 @@ export class RateLimitError extends SateaisApiError {
 }
 
 /**
- * 2xx 応答のボディが JSON としてパースできなかった場合の例外
+ * 計画停止のため API が受け付けを止めている（`503` `MAINTENANCE`）
+ *
+ * 投入でこの例外になったとき、ジョブは作られていない。SDK は自動で送り直さない。
+ */
+export class MaintenanceError extends SateaisApiError {
+  /**
+   * 再開の目安までの**秒数**（`Retry-After` ヘッダ）。無い・読めないときは `undefined`。
+   *
+   * ブラウザでは、API が CORS で `Retry-After` を見せていないと `undefined` になる。
+   */
+  readonly retryAfter: number | undefined;
+
+  constructor(options: ApiErrorOptions & { retryAfter?: number }) {
+    super(options);
+    this.name = "MaintenanceError";
+    this.retryAfter = options.retryAfter;
+  }
+}
+
+/**
+ * 2xx 応答のボディが、期待した形式（JSON、結果アーカイブなら zip）でなかった場合の例外
  *
  * これは API のアプリケーションエラー（{@link SateaisApiError}）ではなく、
- * transport / パース層の問題を表す。サーバが想定外の非 JSON を返した場合などに
+ * transport / パース層の問題を表す。サーバが想定外の形式を返した場合などに
  * 送出され、`HTTP_<status>` のような誤解を招くコードは持たない。
  *
- * なお `204 No Content` / `205 Reset Content` や空ボディの 2xx は「正常な空応答」
+ * なお JSON を待つ呼び出しでは、`204 No Content` / `205 Reset Content` や空ボディの 2xx は「正常な空応答」
  * として扱われ、本例外は送出されない（`undefined` が返る）。
  */
 export class ResponseParseError extends SateaisError {
@@ -155,9 +176,10 @@ export class JobTimeoutError extends SateaisError {
   /** タイムアウトしたジョブの UUID。 */
   readonly jobId: string;
 
-  constructor(options: { jobId: string; timeoutMs: number }) {
+  constructor(options: { jobId: string; timeoutMs: number; reason?: string }) {
+    const reason = options.reason ? ` (${options.reason})` : "";
     super(
-      `Timed out after ${options.timeoutMs}ms waiting for job ${options.jobId} to complete`,
+      `Timed out after ${options.timeoutMs}ms waiting for job ${options.jobId} to complete${reason}`,
     );
     this.name = "JobTimeoutError";
     this.jobId = options.jobId;

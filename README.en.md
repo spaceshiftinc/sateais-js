@@ -196,18 +196,21 @@ const job = await client.jobs.status(jobId);     // fetch the current state once
 const geojson = await client.jobs.result(jobId); // result of a completed job (GeoJSON)
 
 const geojson = await client.jobs.wait(jobId, {
-  intervalMs: 60_000,                            // poll interval (default ~60s)
+  intervalMs: 30_000,                            // poll interval (default 30s)
   timeoutMs: 3_600_000,                          // timeout, unlimited if omitted
   onPoll: (job) => console.log(job.status),      // callback on each poll
 });
 ```
 
 > Analysis can take 30–60 minutes. The default poll interval of `jobs.wait` is
-> about 60 seconds accordingly.
+> 30 seconds.
 >
 > `jobs.wait` returns the result on `completed`, and throws `JobFailedError` to stop
 > polling on `failed` and other terminal statuses such as `cancelled` / `expired`
 > (including unknown statuses). `timeoutMs` is unlimited when omitted.
+>
+> During planned maintenance `jobs.wait` / `jobs.waitArchive` do not throw: they keep waiting, sleeping for
+> the larger of `Retry-After` (capped at one hour) and `intervalMs` (this time counts toward `timeoutMs`).
 
 #### Jobs that return a zip archive (lulc)
 
@@ -249,8 +252,9 @@ All exceptions inherit from the base class `SateaisError`.
 | `InsufficientCreditsError` | 402 (insufficient credits) |
 | `NotFoundError` | 404 / 410 (including expired result retention) |
 | `RateLimitError` | 429 (rate limited) |
+| `MaintenanceError` | 503 `MAINTENANCE` (planned maintenance). `retryAfter` holds the seconds until the expected resumption (`undefined` if unavailable) |
 | `SateaisApiError` | Other HTTP errors (holds `status` / `code` / `message`) |
-| `ResponseParseError` | A 2xx response body is not JSON (holds `status`; transport / parse layer issue) |
+| `ResponseParseError` | A 2xx response body is not in the expected format (JSON, or zip for a zip result) (holds `status`; transport / parse layer issue) |
 | `JobFailedError` | Job failed / non-progress terminal status during `wait()` (holds `errorCode` / `errorMessage`) |
 | `JobTimeoutError` | `wait()` timed out |
 
@@ -269,6 +273,18 @@ try {
   }
 }
 ```
+
+`MaintenanceError` is a subclass of `SateaisApiError`. The SDK never resends a submission
+(`client.analyze.*`) automatically, to avoid duplicate jobs. Wait about `retryAfter`
+seconds and submit again. In browsers, `retryAfter` is `undefined` unless the API exposes
+`Retry-After` via CORS.
+
+## Client identification (`X-SateAIs-Client`)
+
+The SDK sends `X-SateAIs-Client: sateais-js/<version>` so the API can tell which SDK is
+calling. By default it is sent only in Node.js-compatible runtimes. It is not sent in
+browsers, because the current API's CORS policy does not allow this header. Pass
+`new Client({ sendClientHeader: true })` to send it, or `false` to turn it off.
 
 ## ESM / CJS / TypeScript
 

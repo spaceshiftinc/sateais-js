@@ -190,18 +190,20 @@ const job = await client.jobs.status(jobId);     // 現在の状態を1回取得
 const geojson = await client.jobs.result(jobId); // 完了済ジョブの結果（GeoJSON）
 
 const geojson = await client.jobs.wait(jobId, {
-  intervalMs: 60_000,                            // ポーリング間隔（既定 約60s）
+  intervalMs: 30_000,                            // ポーリング間隔（既定 30s）
   timeoutMs: 3_600_000,                          // タイムアウト、未指定で無制限
   onPoll: (job) => console.log(job.status),      // 各ポーリング時のコールバック
 });
 ```
 
-> 検出には 30〜60 分かかる場合があります。`jobs.wait` の既定ポーリング間隔は
-> これに合わせて約 60 秒です。
+> 検出には 30〜60 分かかる場合があります。`jobs.wait` の既定ポーリング間隔は 30 秒です。
 >
 > `jobs.wait` は `completed` で結果を返し、`failed` および `cancelled` / `expired`
 > などの終端ステータス（未知のステータスを含む）では `JobFailedError` を送出して
 > ポーリングを止めます。`timeoutMs` は未指定で無制限です。
+>
+> 計画停止の間も `jobs.wait` / `jobs.waitArchive` は例外にならず、`Retry-After`（1 時間まで）と `intervalMs` の
+> 大きいほうだけ待って続けます（`timeoutMs` には数えます）。
 
 #### zip で結果を返すジョブ（lulc）
 
@@ -242,8 +244,9 @@ const zip2 = await client.jobs.resultArchive(jobId);    // 完了済ジョブの
 | `InsufficientCreditsError` | 402（クレジット不足） |
 | `NotFoundError` | 404 / 410（結果の保持期限切れ含む） |
 | `RateLimitError` | 429（レート制限） |
+| `MaintenanceError` | 503 `MAINTENANCE`（計画停止）。`retryAfter` に再開の目安までの秒（無ければ `undefined`） |
 | `SateaisApiError` | 上記以外の HTTP エラー（`status` / `code` / `message` を保持） |
-| `ResponseParseError` | 2xx 応答のボディが JSON でない（`status` を保持。transport / パース層の問題） |
+| `ResponseParseError` | 2xx 応答のボディが期待した形式（JSON。zip の結果なら zip）でない（`status` を保持。transport / パース層の問題） |
 | `JobFailedError` | `wait()` 中にジョブが failed / 終端外ステータス（`errorCode` / `errorMessage` を保持） |
 | `JobTimeoutError` | `wait()` がタイムアウト |
 
@@ -262,6 +265,17 @@ try {
   }
 }
 ```
+
+`MaintenanceError` は `SateaisApiError` のサブクラスです。投入（`client.analyze.*`）で起きても、
+二重の投入を避けるため SDK は自動で送り直しません。`retryAfter` 秒ほど待ってから送り直してください。
+ブラウザでは、API が CORS で `Retry-After` を見せていないと `retryAfter` は `undefined` です。
+
+## 実行元の名乗り（`X-SateAIs-Client`）
+
+SDK は、どの SDK から呼ばれたかを API に伝えるため、`X-SateAIs-Client: sateais-js/<version>` を
+送ります。既定で送るのは Node.js 互換の環境だけです。今の API の CORS はこのヘッダを許して
+いないため、ブラウザでは送りません。`new Client({ sendClientHeader: true })` で送る、`false` で
+送らない、を選べます。
 
 ## ESM / CJS / TypeScript
 
