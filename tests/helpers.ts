@@ -62,16 +62,19 @@ export const makePreviewResponse = (
  * @param status HTTP ステータスコード
  * @param body レスポンスボディ（`text()` で解決される）
  * @param statusText ステータステキスト。既定は空文字。
+ * @param headers レスポンスヘッダ。既定は無し。
  * @returns `Response` 互換のモック
  */
 export const makeResponse = (
   status: number,
   body: string,
   statusText = "",
+  headers: Record<string, string> = {},
 ): Response =>
   ({
     ok: status >= 200 && status < 300,
     status,
     statusText,
+    headers: new Headers(headers),
     text: () => Promise.resolve(body),
   }) as unknown as Response;

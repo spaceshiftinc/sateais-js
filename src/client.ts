@@ -10,6 +10,7 @@ import {
   AuthenticationError,
   JobFailedError,
   JobTimeoutError,
+  MaintenanceError,
   SateaisError,
   ValidationError,
 } from "./errors";
@@ -46,12 +47,12 @@ const resolveApiKeyFromEnv = (): string | undefined => {
 /** `jobs.wait` のオプション */
 export interface WaitOptions {
   /**
-   * ポーリング間隔（ミリ秒）。既定 60,000ms（検出は 30〜60 分かかるため）。
+   * ポーリング間隔（ミリ秒）。既定 30,000ms。
    */
   intervalMs?: number;
   /**
    * 完了待ちの全体タイムアウト（ミリ秒）。既定は無制限（`Infinity`）。
-   * 超過すると {@link JobTimeoutError} を送出する。
+   * 計画停止の間も数える。超過すると {@link JobTimeoutError} を送出する。
    */
   timeoutMs?: number;
   /**
@@ -61,6 +62,18 @@ export interface WaitOptions {
    */
   onPoll?: (job: JobStatusResponse) => void;
 }
+
+/** `jobs.wait` の既定のポーリング間隔（ミリ秒） */
+const DEFAULT_INTERVAL_MS = 30_000;
+
+/** `setTimeout` が受け取れる最長（ミリ秒）。超えると即時に発火してしまう */
+const MAX_TIMER_MS = 2_147_483_647;
+
+/** `Retry-After` に従って 1 回に待つ最長（ミリ秒）。予定より早い再開に気づくため、1 時間で確かめ直す */
+const MAX_RETRY_AFTER_MS = 3_600_000;
+
+/** 計画停止の間に 1 回に待つ最短（ミリ秒）。`intervalMs` が 0 でも、休まず打ち続けない */
+const MIN_MAINTENANCE_MS = 1_000;
 
 /** スリープ */
 const sleep = (ms: number): Promise<void> =>
@@ -352,6 +365,9 @@ export class JobsResource {
    * `errorCode` / `errorMessage` を載せた {@link JobFailedError} を送出する。
    * `timeoutMs` を超過した場合は {@link JobTimeoutError} を送出する。
    *
+   * 計画停止の応答（`503` `MAINTENANCE`）が返っても、ジョブは失敗にせず待ち続ける。
+   * その間は `Retry-After`（1 時間まで）と `intervalMs` の大きいほうだけ待ち、`onPoll` は呼ばれない。
+   *
    * @param jobId ジョブ UUID
    * @param options ポーリング間隔・タイムアウト・コールバック
    * @returns 完了したジョブの結果 GeoJSON
@@ -360,16 +376,51 @@ export class JobsResource {
     jobId: string,
     options: WaitOptions = {},
   ): Promise<GeoJSONResponse> {
-    const intervalMs = options.intervalMs ?? 60_000;
+    const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
     const timeoutMs = options.timeoutMs ?? Number.POSITIVE_INFINITY;
     const start = Date.now();
 
+    // タイムアウト判定はスリープ前の経過時間で行う。判定後はデッドラインを
+    // 超えない範囲でスリープし、境界ぴったりで完了するジョブも次の周回で拾う。
+    const sleepWithinTimeout = async (
+      ms: number,
+      reason?: string,
+    ): Promise<void> => {
+      const remaining = timeoutMs - (Date.now() - start);
+      if (remaining <= 0) {
+        throw new JobTimeoutError({ jobId, timeoutMs, reason });
+      }
+      await sleep(Math.min(ms, remaining, MAX_TIMER_MS));
+    };
+
+    /** 読み取りを呼び、計画停止の応答の間は待って呼び直す */
+    const throughMaintenance = async <T>(
+      fetch: () => Promise<T>,
+    ): Promise<T> => {
+      for (;;) {
+        try {
+          return await fetch();
+        } catch (error) {
+          if (!(error instanceof MaintenanceError)) throw error;
+          const retryAfterMs = (error.retryAfter ?? 0) * 1_000;
+          await sleepWithinTimeout(
+            Math.max(
+              intervalMs,
+              MIN_MAINTENANCE_MS,
+              Math.min(retryAfterMs, MAX_RETRY_AFTER_MS),
+            ),
+            "API is under maintenance",
+          );
+        }
+      }
+    };
+
     for (;;) {
-      const job = await this.api.getJob(jobId);
+      const job = await throughMaintenance(() => this.api.getJob(jobId));
       options.onPoll?.(job);
 
       if (job.status === "completed") {
-        return this.api.getJobResult(jobId);
+        return throughMaintenance(() => this.api.getJobResult(jobId));
       }
       if (job.status === "failed") {
         throw new JobFailedError({
@@ -391,18 +442,7 @@ export class JobsResource {
         });
       }
 
-      // タイムアウト判定はスリープ前の経過時間で行う。判定後はデッドラインを
-      // 超えない範囲でスリープし、境界ぴったりで完了するジョブも次の周回で拾う。
-      const elapsed = Date.now() - start;
-      if (timeoutMs !== Number.POSITIVE_INFINITY && elapsed >= timeoutMs) {
-        throw new JobTimeoutError({ jobId, timeoutMs });
-      }
-      const waitMs =
-        timeoutMs === Number.POSITIVE_INFINITY
-          ? intervalMs
-          : Math.min(intervalMs, timeoutMs - elapsed);
-
-      await sleep(waitMs);
+      await sleepWithinTimeout(intervalMs);
     }
   }
 }
@@ -425,6 +465,14 @@ export interface ClientOptions {
    * 差し替え可能な fetch 実装。既定はグローバルの `fetch`（Node.js 18+ / ブラウザ）。
    */
   fetch?: typeof fetch;
+  /**
+   * 実行元の名乗り `X-SateAIs-Client`（`sateais-js/<version>`）を送るか。
+   *
+   * 既定は、Node.js 互換の環境では送り、ブラウザでは送らない。今の API の CORS は
+   * このヘッダを許していないため、ブラウザで `true` にすると、許す API でなければ
+   * 全リクエストが失敗する。
+   */
+  sendClientHeader?: boolean;
   /**
    * テスト用に {@link ApiClient} 実装を直接注入する。指定時は HTTP 関連オプション
    * （`apiKey` / `baseUrl` / `fetch` など）は無視される。
@@ -490,6 +538,7 @@ export class Client {
       timeoutMs: options.timeoutMs ?? 30_000,
       // bind しないと fetch が Illegal invocation になる環境がある
       fetch: (...args) => fetchImpl(...args),
+      sendClientHeader: options.sendClientHeader,
     });
   }
 }
