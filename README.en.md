@@ -3,10 +3,12 @@
 [日本語](https://github.com/spaceshiftinc/sateais-js/blob/v0.2.0/README.md) | **English**
 
 The official JavaScript / TypeScript SDK for SateAIs. It provides async/await
-programmatic access to the SAR satellite image analysis APIs (ship detection,
-oil slick detection, new / disappeared building detection, and time-series change
-detection). The currently supported satellite is Sentinel-1, with additional
-satellites planned in future releases.
+programmatic access to the satellite image analysis APIs (ship detection,
+oil slick detection, new / disappeared building detection, time-series change
+detection, land use / land cover classification, and embankment detection). The
+currently supported satellite is Sentinel-1 (Sentinel-2 + Sentinel-1 for land use /
+land cover, and Sentinel-2 for embankment detection), with additional satellites
+planned in future releases.
 
 ```bash
 npm install @sateais/sdk
@@ -72,8 +74,10 @@ Main options accepted by `new Client(options)`:
 | `client.analyze.newbuilding(...)` | `polygon`+`date_start`+`date_end` |
 | `client.analyze.disappearbuilding(...)` | Same as above |
 | `client.analyze.timeseries(...)` | Same as above |
+| `client.analyze.lulc(...)` | `polygon`+`month` |
+| `client.analyze.embankment(...)` | `polygon`+`date_start`+`date_end` (Sentinel-2) |
 
-There are two input patterns:
+There are three input patterns:
 
 ```ts
 // scene_id family (ship / oilslick): scene ID, or polygon + a single date
@@ -94,9 +98,29 @@ await client.analyze.timeseries({
   date_end: "2026-05-01",
   orbit_direction: "ascending",       // optional
 });
+
+// polygon + date range family (embankment: embankment detection, Sentinel-2 version)
+await client.analyze.embankment({
+  satellite_id: "sentinel-2",         // optional (always "sentinel-2")
+  polygon: "POLYGON((...))",          // WKT
+  date_start: "2025-05-01",
+  date_end: "2026-05-01",             // orbit_direction is not accepted
+});
+
+// polygon + base month family (lulc: land use / land cover)
+await client.analyze.lulc({
+  satellite_id: "sentinel-2",         // optional (always "sentinel-2" for lulc)
+  polygon: "POLYGON((...))",          // WKT; its bounding box is analysed
+  month: "2026-08",                   // last month of the 12-month period (even months only)
+});
 ```
 
-The currently supported `satellite_id` value is `"sentinel-1"`. The return value
+`satellite_id` is `"sentinel-2"` for `lulc` / `embankment` and `"sentinel-1"` for every
+other method (filled in automatically when omitted; passing any other value or
+`orbit_direction` to `lulc` / `embankment` raises `ValidationError` before sending). `lulc` combines
+Sentinel-2 L2A and Sentinel-1 RTC imagery to classify every 10 m pixel into 15
+classes, and returns a zip archive instead of GeoJSON (see
+[Job management](#job-management)). The return value
 is a `JobCreateResponse` (`job_id` / `status` / `created_at`, etc.). See the
 [API reference](https://docs.spcsft.com/) for detailed parameters.
 
@@ -108,9 +132,30 @@ The `polygon` area and the date range have server-side limits (jobs exceeding th
 | --- | --- | --- |
 | `newbuilding` / `disappearbuilding` | 30000 km² | — |
 | `timeseries` | 50 km² | `date_start`–`date_end` within 3 years |
+| `lulc` | 0.5–350 km² (area of the **bounding box**) | `month` must be an even month, `2018-02` or later, and already ended |
+| `embankment` | 0.1–12,500 km² | `date_start`–`date_end` up to 1,095 days (3 years) |
 
 > `ship` / `oilslick` process a single scene, so they have no area limit. With `polygon`+`date`,
 > the nearest scene within ±14 days of `date` is selected automatically.
+>
+> `lulc` classifies and bills the **whole bounding box** of your polygon, not the polygon
+> itself. A long or diagonal polygon can have a small area but a large bounding box, so draw
+> AOIs close to a rectangle. The analysis period is the 12 months ending with `month`
+> (`"2026-08"` analyses 2025-09-01 to 2026-08-31).
+
+#### Embankment detection (embankment)
+
+Compares Sentinel-2 imagery from two dates and returns the areas that look like
+embankments (raised ground) as polygons. The result is GeoJSON (properties are
+`area_sqm` / `confidence`), so you receive it with `jobs.wait` / `jobs.result` like the
+other detections.
+
+- One low-cloud scene is picked near each end of the date range and the two are compared.
+- Only **one Sentinel-2 tile** is analysed. If your AOI spans several tiles, the part
+  outside the chosen tile is neither analysed nor billed. The analysed fraction is reported
+  in the completed job's `coverage`, and the preview estimate is based on that area too.
+- The SDK supports **only the Sentinel-2 version**. The API's ALOS-2 version
+  (`before_tif_id` + `after_tif_id`) is not supported because the SDK has no asset upload.
 
 ### Pre-submission preview
 
@@ -139,6 +184,8 @@ console.log(preview.warnings);           // warnings such as LOW_AOI_COVERAGE
 >   estimated: `credits.estimated` is `null` (with `CREDITS_NOT_ESTIMABLE` in `warnings`).
 > - Actual consumption never exceeds the estimate (the estimate is an upper bound).
 > - If the scene search fails or finds nothing, `coverage` is `null`.
+> - For `lulc`, `coverage` is always `null` because the whole bounding box is classified,
+>   and `area_sqkm` is the bounding-box area the job will be billed on.
 > - A successful preview does not guarantee submission will succeed (e.g. the
 >   concurrency limit may return 429).
 
@@ -149,18 +196,50 @@ const job = await client.jobs.status(jobId);     // fetch the current state once
 const geojson = await client.jobs.result(jobId); // result of a completed job (GeoJSON)
 
 const geojson = await client.jobs.wait(jobId, {
-  intervalMs: 60_000,                            // poll interval (default ~60s)
+  intervalMs: 30_000,                            // poll interval (default 30s)
   timeoutMs: 3_600_000,                          // timeout, unlimited if omitted
   onPoll: (job) => console.log(job.status),      // callback on each poll
 });
 ```
 
 > Analysis can take 30–60 minutes. The default poll interval of `jobs.wait` is
-> about 60 seconds accordingly.
+> 30 seconds.
 >
 > `jobs.wait` returns the result on `completed`, and throws `JobFailedError` to stop
 > polling on `failed` and other terminal statuses such as `cancelled` / `expired`
 > (including unknown statuses). `timeoutMs` is unlimited when omitted.
+>
+> During planned maintenance `jobs.wait` / `jobs.waitArchive` do not throw: they keep waiting, sleeping for
+> the larger of `Retry-After` (capped at one hour) and `intervalMs` (this time counts toward `timeoutMs`).
+
+#### Jobs that return a zip archive (lulc)
+
+`lulc` returns a zip archive instead of GeoJSON. Use `jobs.resultArchive` /
+`jobs.waitArchive` to get the archive as bytes (`Uint8Array`). Polling options and
+exceptions are the same as `jobs.wait`.
+
+```ts
+import { writeFile } from "node:fs/promises";
+
+const job = await client.analyze.lulc({ polygon: "POLYGON((...))", month: "2026-08" });
+const zip = await client.jobs.waitArchive(job.job_id); // poll until completion, then fetch the zip
+await writeFile("lulc.zip", zip);
+
+const zip2 = await client.jobs.resultArchive(jobId);    // zip of a completed job
+```
+
+| File in the archive | Description |
+| --- | --- |
+| `classes.tif` | Classified raster (`uint8`, single band, 10 m pixels in the AOI's UTM zone). Class IDs `1`–`15`, `0` = NoData. Colour map embedded |
+| `class_stats.json` | Pixel count, area (km²) and share of each class that occurs |
+| `legend.json` | ID, name (`name` in Japanese, `name_en` in English) and colour of all 15 classes |
+| `visual.png` | Rendered map with a legend, for a quick visual check |
+
+> - Tell the result format apart with `result_path` from `jobs.status()` (`result.geojson` / `result.zip`).
+>   Calling `jobs.wait` on a zip job, or `jobs.waitArchive` on a GeoJSON job, throws `SateaisError`.
+> - Calling `jobs.resultArchive` before the job completes throws `SateaisApiError` (409 `JOB_NOT_COMPLETED`).
+> - Runtime is roughly 15 minutes to 2 hours depending on the area.
+> - The model is built for Japan; results outside Japan have not been validated.
 
 ### Exceptions
 
@@ -173,8 +252,9 @@ All exceptions inherit from the base class `SateaisError`.
 | `InsufficientCreditsError` | 402 (insufficient credits) |
 | `NotFoundError` | 404 / 410 (including expired result retention) |
 | `RateLimitError` | 429 (rate limited) |
+| `MaintenanceError` | 503 `MAINTENANCE` (planned maintenance). `retryAfter` holds the seconds until the expected resumption (`undefined` if unavailable) |
 | `SateaisApiError` | Other HTTP errors (holds `status` / `code` / `message`) |
-| `ResponseParseError` | A 2xx response body is not JSON (holds `status`; transport / parse layer issue) |
+| `ResponseParseError` | A 2xx response body is not in the expected format (JSON, or zip for a zip result) (holds `status`; transport / parse layer issue) |
 | `JobFailedError` | Job failed / non-progress terminal status during `wait()` (holds `errorCode` / `errorMessage`) |
 | `JobTimeoutError` | `wait()` timed out |
 
@@ -193,6 +273,18 @@ try {
   }
 }
 ```
+
+`MaintenanceError` is a subclass of `SateaisApiError`. The SDK never resends a submission
+(`client.analyze.*`) automatically, to avoid duplicate jobs. Wait about `retryAfter`
+seconds and submit again. In browsers, `retryAfter` is `undefined` unless the API exposes
+`Retry-After` via CORS.
+
+## Client identification (`X-SateAIs-Client`)
+
+The SDK sends `X-SateAIs-Client: sateais-js/<version>` so the API can tell which SDK is
+calling. By default it is sent only in Node.js-compatible runtimes. It is not sent in
+browsers, because the current API's CORS policy does not allow this header. Pass
+`new Client({ sendClientHeader: true })` to send it, or `false` to turn it off.
 
 ## ESM / CJS / TypeScript
 

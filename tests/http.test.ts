@@ -7,6 +7,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Client } from "../src/client";
 import {
   AuthenticationError,
   InsufficientCreditsError,
@@ -39,6 +40,7 @@ const makeClient = (
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("parseJsonSafe", () => {
@@ -135,6 +137,52 @@ describe("HttpApiClient: ヘッダ・URL・ボディ", () => {
     expect(init.headers["User-Agent"]).toBe(`sateais-js/${VERSION}`);
   });
 
+  it("ブラウザの外では X-SateAIs-Client を既定で送る", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(makeResponse(200, "{}"));
+    await makeClient(fetchMock).getJob("job-1");
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init.headers["X-SateAIs-Client"]).toBe(`sateais-js/${VERSION}`);
+  });
+
+  it.each(["document", "WorkerGlobalScope"])(
+    "ブラウザ（%s がある環境）では既定で送らない（今の API の CORS が許さない）",
+    async (name) => {
+      vi.stubGlobal(name, {});
+      const fetchMock = vi.fn().mockResolvedValue(makeResponse(200, "{}"));
+      await makeClient(fetchMock).getJob("job-1");
+
+      const [, init] = fetchMock.mock.calls[0];
+      expect(init.headers).not.toHaveProperty("X-SateAIs-Client");
+      // Firefox などは User-Agent も実際に送るので、同じ理由で付けない
+      expect(init.headers).not.toHaveProperty("User-Agent");
+    },
+  );
+
+  it("process.versions.node の無い環境（ブラウザの polyfill など）では既定で送らない", async () => {
+    vi.stubGlobal("process", { env: {}, versions: {} });
+    const fetchMock = vi.fn().mockResolvedValue(makeResponse(200, "{}"));
+    await makeClient(fetchMock).getJob("job-1");
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init.headers).not.toHaveProperty("X-SateAIs-Client");
+  });
+
+  it("sendClientHeader の指定は環境の判定より優先される", async () => {
+    const sent = async (sendClientHeader: boolean) => {
+      const fetchMock = vi.fn().mockResolvedValue(makeResponse(200, "{}"));
+      await new Client({
+        apiKey: "k",
+        fetch: fetchMock,
+        sendClientHeader,
+      }).jobs.status("j1");
+      return "X-SateAIs-Client" in fetchMock.mock.calls[0][1].headers;
+    };
+    expect(await sent(false)).toBe(false);
+    vi.stubGlobal("document", {});
+    expect(await sent(true)).toBe(true);
+  });
+
   it("submitAnalysis は POST /analyze/{endpoint} に JSON ボディを送る", async () => {
     const fetchMock = vi
       .fn()
@@ -189,6 +237,79 @@ describe("HttpApiClient: ヘッダ・URL・ボディ", () => {
     expect(fetchMock.mock.calls[0][1].method).toBe("GET");
     expect(fetchMock.mock.calls[1][0]).toBe(
       "https://api.example.com/api/v1/jobs/a%2Fb%20c/result.geojson",
+    );
+  });
+
+  it("getJobResultArchive は GET /jobs/{id}/result.zip のボディをバイト列で返す", async () => {
+    // JSON として解釈できないバイト列（zip ヘッダ + 不正な UTF-8）
+    const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0xff, 0x00]);
+    const fetchMock = vi.fn().mockResolvedValue(makeResponse(200, bytes));
+    const client = makeClient(fetchMock);
+
+    const res = await client.getJobResultArchive("a/b c");
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(
+      "https://api.example.com/api/v1/jobs/a%2Fb%20c/result.zip",
+    );
+    expect(init.method).toBe("GET");
+    expect(init.body).toBeUndefined();
+    expect(init.headers["Content-Type"]).toBeUndefined();
+    expect(res).toBeInstanceOf(Uint8Array);
+    expect(Array.from(res)).toEqual(Array.from(bytes));
+  });
+
+  it.each([
+    ["HTML", "<html>expired</html>"],
+    ["空", ""],
+  ])(
+    "getJobResultArchive は 2xx でも中身が zip でなければ（%s）ResponseParseError にする",
+    async (_, body) => {
+      const fetchMock = vi.fn().mockResolvedValue(makeResponse(200, body));
+      const client = makeClient(fetchMock);
+
+      const err = await client.getJobResultArchive("j1").catch((e) => e);
+      expect(err).toBeInstanceOf(ResponseParseError);
+      expect(err).toMatchObject({
+        status: 200,
+        message: "Expected a zip archive in response body",
+      });
+    },
+  );
+
+  it("getJobResultArchive は非 OK レスポンスをエラー envelope どおりに変換する", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      makeResponse(
+        409,
+        JSON.stringify({
+          error: {
+            code: "JOB_NOT_COMPLETED",
+            message: "Job is not completed yet (current status: processing)",
+          },
+        }),
+      ),
+    );
+    const client = makeClient(fetchMock);
+
+    const err = await client.getJobResultArchive("j1").catch((e) => e);
+    expect(err).toBeInstanceOf(SateaisApiError);
+    expect(err.status).toBe(409);
+    expect(err.code).toBe("JOB_NOT_COMPLETED");
+  });
+
+  it("getJobResultArchive の 410 は NotFoundError になる", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        makeResponse(
+          410,
+          JSON.stringify({ error: { code: "GONE", message: "expired" } }),
+        ),
+      );
+    const client = makeClient(fetchMock);
+
+    await expect(client.getJobResultArchive("j1")).rejects.toBeInstanceOf(
+      NotFoundError,
     );
   });
 
