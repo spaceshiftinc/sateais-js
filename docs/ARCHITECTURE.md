@@ -76,6 +76,7 @@ export interface ApiClient {
 `HttpApiClient` が標準 `fetch` を用いた具体実装で、以下を担います:
 
 - Bearer 認証ヘッダ（`Authorization: Bearer <apiKey>`）の付与。`Content-Type: application/json` はボディを送る POST にのみ付与する（GET には付けない）
+- 実行元の名乗り（`X-SateAIs-Client: sateais-js/<version>`）の付与。既定では Node.js 互換の環境だけで送る。今の API の CORS が許していないため、ブラウザでは `sendClientHeader: true` を指定したときだけ送る
 - タイムアウト（`AbortController`）。`timeoutMs` が正の有限値のときだけ有効で、`0` / 負値 / 非有限値は無効化として扱う。リトライは行わず、各リクエストは単発で送出する
 - 非有限値を含むレスポンスの安全パース（文字列リテラルの外側の `NaN` / `Infinity` / `-Infinity` を `null` 置換。配列要素も対象。文字列値は破壊しない。Python 側 `float('nan')` / `float('inf')` 対策）
 - エラー envelope（`{ "error": { "code", "message" } }`）→ 例外へのマッピング（`code` は非文字列でも `String` 正規化）
@@ -117,8 +118,9 @@ export interface ApiClient {
 
 結果は既定で GeoJSON（`jobs.result` / `jobs.wait`）で、`lulc` のみ zip
 （`jobs.resultArchive` / `jobs.waitArchive`）です。`wait` の戻り値型を変えると
-破壊的変更になるため、形式ごとにメソッドを分けています。ポーリングは共通の
-`waitUntilCompleted` で行い、完了時の `result_path` の拡張子が要求と食い違う場合は
+破壊的変更になるため、形式ごとにメソッドを分けています。ポーリングと結果の取得は
+共通の `waitAndCollect` で行い（取得の直前に計画停止が始まっても、待って取り直すため）、
+取り方だけを各メソッドが渡します。完了時の `result_path` の拡張子が要求と食い違う場合は
 結果を取りに行かず `SateaisError` で正しいメソッドを案内します（`result_path` が無い
 場合は要求どおりの形式で取得する）。
 
@@ -161,7 +163,8 @@ SateaisError                         （基底）
 │   ├── ValidationError              （400）
 │   ├── InsufficientCreditsError     （402）
 │   ├── NotFoundError                （404 / 410）
-│   └── RateLimitError               （429）
+│   ├── RateLimitError               （429）
+│   └── MaintenanceError             （503 MAINTENANCE: retryAfter）
 ├── ResponseParseError               （2xx 応答ボディの JSON パース失敗: status）
 ├── JobFailedError                   （wait() 中に failed / 終端外ステータス: errorCode / errorMessage）
 └── JobTimeoutError                  （wait() タイムアウト）
@@ -176,6 +179,7 @@ tests/
 ├── http.test.ts        # HttpApiClient（fetch モック: ヘッダ / タイムアウト /
 │                        #   NaN パース / エラーマッピング / 単発リクエスト）
 ├── client.test.ts      # Client / 検出メソッド / Jobs（ApiClient Fake 注入、fake timers）
+├── maintenance.test.ts # 計画停止の応答（503 MAINTENANCE）の見分けと jobs.wait
 └── types.test.ts       # 検出パラメータの検証（任意で tsd / expectTypeOf の型テスト）
 ```
 

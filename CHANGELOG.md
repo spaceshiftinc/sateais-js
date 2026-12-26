@@ -12,10 +12,27 @@
 - SDK: 結果が zip のジョブ用に `client.jobs.resultArchive(jobId)` / `client.jobs.waitArchive(jobId, options)` を追加（`GET /jobs/{job_id}/result.zip`、戻り値は `Uint8Array`）
 - 型: `LulcParams` を追加。`AnalysisEndpoint` に `"lulc"` を追加
 - `ApiClient` interface に**オプショナル**メソッド `getJobResultArchive?()` を追加（後方互換。既存の独自実装・テスト用 Fake はそのまま動作する）。未実装の `ApiClient` で `client.jobs.resultArchive()` / `waitArchive()` を呼んだ場合は `SateaisError` を送出する
+- 計画停止の応答（503 `MAINTENANCE`）を表す例外 `MaintenanceError` を追加。`SateaisApiError` のサブクラスなので、今の `instanceof SateaisApiError` はそのまま効く。`retryAfter` で `Retry-After` を秒の数で読める（秒と HTTP の日付の両方を受け、無い・読めないときは `undefined`）。投入は、二重の投入を避けるため自動で送り直さない
+- 実行元の名乗り `X-SateAIs-Client: sateais-js/<version>` を送る。既定で送るのは Node.js 互換の環境だけで、ブラウザでは送らない。今の API の CORS が許すヘッダは `Authorization` と `Content-Type` だけで、ブラウザで送ると事前の確かめ（preflight）で全部の呼び出しが落ちるため。`new Client({ sendClientHeader: true })` / `false` で選べる
 
 ### Changed
 
 - `client.jobs.wait()` は、完了したジョブの `result_path` が zip（`lulc` など）を指す場合、GeoJSON を取りに行かず `SateaisError` を送出して `waitArchive` を案内する（従来は `ResponseParseError` 等の分かりにくいエラーになっていた）
+- `jobs.wait` の `intervalMs` の既定を 60 秒から 30 秒に変更。指定した値は今のまま効く
+- `jobs.wait` / `jobs.waitArchive` は、計画停止の応答が返ってもジョブを失敗にせず、`Retry-After`（1 時間まで）と `intervalMs` の大きいほう（1 秒以上）だけ待って続ける。`timeoutMs` は守る。ほかの 5xx は今のまま例外になる
+
+### Fixed
+
+- `jobs.wait` に約 24.8 日を超える `intervalMs` を渡すと、`setTimeout` の上限を超えて休まず打ち続けていた。上限までの長さに収める
+- ブラウザと、ブラウザの Worker の形をした環境（Cloudflare Workers など）では `User-Agent` を付けない。今の API の CORS が許すヘッダに無く、`User-Agent` を実際に送るブラウザでは preflight で落ちうるため
+
+## [0.2.1-rc.0] - 2026-12-08
+
+公開の仕組みの確かめのためのプレリリース（dist-tag `rc`）。SDK の中身は 0.2.0 と同じ。
+
+### Changed
+
+- npm への公開を、トークン（`NPM_TOKEN`）から trusted publishing（GitHub の OIDC）に替えた。確かめの job は公開の権利を持たず、公開する版があるときだけ、公開の job が GitHub の `npm` 環境の承認のあとに tarball を出す。provenance は自動で付く
 
 ## [0.2.0] - 2026-09-02
 

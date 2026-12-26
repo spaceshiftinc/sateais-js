@@ -64,12 +64,14 @@ export const makePreviewResponse = (
  * @param status HTTP ステータスコード
  * @param body レスポンスボディ（`text()` で文字列、`arrayBuffer()` でバイト列として解決される）
  * @param statusText ステータステキスト。既定は空文字。
+ * @param headers レスポンスヘッダ。既定は無し。
  * @returns `Response` 互換のモック
  */
 export const makeResponse = (
   status: number,
   body: string | Uint8Array,
   statusText = "",
+  headers: Record<string, string> = {},
 ): Response => {
   const bytes =
     typeof body === "string" ? new TextEncoder().encode(body) : body;
@@ -77,6 +79,7 @@ export const makeResponse = (
     ok: status >= 200 && status < 300,
     status,
     statusText,
+    headers: new Headers(headers),
     text: () => Promise.resolve(new TextDecoder().decode(bytes)),
     arrayBuffer: () => Promise.resolve(bytes.slice().buffer),
   } as unknown as Response;

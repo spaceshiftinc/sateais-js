@@ -76,6 +76,7 @@ export {
   InsufficientCreditsError,
   NotFoundError,
   RateLimitError,
+  MaintenanceError,
   JobFailedError,
   JobTimeoutError,
 } from "...";

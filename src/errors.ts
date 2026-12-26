@@ -8,7 +8,8 @@
  * │   ├── ValidationError              （400）
  * │   ├── InsufficientCreditsError     （402）
  * │   ├── NotFoundError                （404 / 410）
- * │   └── RateLimitError               （429）
+ * │   ├── RateLimitError               （429）
+ * │   └── MaintenanceError             （503 MAINTENANCE: retryAfter）
  * ├── ResponseParseError               （2xx 応答ボディの JSON パース失敗: status）
  * ├── JobFailedError                   （wait() 中に failed: errorCode / errorMessage）
  * └── JobTimeoutError                  （wait() タイムアウト）
@@ -96,6 +97,26 @@ export class RateLimitError extends SateaisApiError {
 }
 
 /**
+ * 計画停止のため API が受け付けを止めている（`503` `MAINTENANCE`）
+ *
+ * 投入でこの例外になったとき、ジョブは作られていない。SDK は自動で送り直さない。
+ */
+export class MaintenanceError extends SateaisApiError {
+  /**
+   * 再開の目安までの**秒数**（`Retry-After` ヘッダ）。無い・読めないときは `undefined`。
+   *
+   * ブラウザでは、API が CORS で `Retry-After` を見せていないと `undefined` になる。
+   */
+  readonly retryAfter: number | undefined;
+
+  constructor(options: ApiErrorOptions & { retryAfter?: number }) {
+    super(options);
+    this.name = "MaintenanceError";
+    this.retryAfter = options.retryAfter;
+  }
+}
+
+/**
  * 2xx 応答のボディが JSON としてパースできなかった場合の例外
  *
  * これは API のアプリケーションエラー（{@link SateaisApiError}）ではなく、
@@ -155,9 +176,10 @@ export class JobTimeoutError extends SateaisError {
   /** タイムアウトしたジョブの UUID。 */
   readonly jobId: string;
 
-  constructor(options: { jobId: string; timeoutMs: number }) {
+  constructor(options: { jobId: string; timeoutMs: number; reason?: string }) {
+    const reason = options.reason ? ` (${options.reason})` : "";
     super(
-      `Timed out after ${options.timeoutMs}ms waiting for job ${options.jobId} to complete`,
+      `Timed out after ${options.timeoutMs}ms waiting for job ${options.jobId} to complete${reason}`,
     );
     this.name = "JobTimeoutError";
     this.jobId = options.jobId;
