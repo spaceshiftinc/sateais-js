@@ -8,13 +8,19 @@
 
 ### Added
 
+- SDK: 土地利用・土地被覆分類 `client.analyze.lulc(...)` / `client.preview.lulc(...)` を追加（`POST /analyze/lulc`）。Sentinel-2 + Sentinel-1 の 12 ヶ月分の画像から polygon のバウンディングボックスを 15 クラスに分類する。入力は `polygon` + `month`（`YYYY-MM`、偶数月のみ）で、`satellite_id` は省略時 `"sentinel-2"` を補完する
+- SDK: 結果が zip のジョブ用に `client.jobs.resultArchive(jobId)` / `client.jobs.waitArchive(jobId, options)` を追加（`GET /jobs/{job_id}/result.zip`、戻り値は `Uint8Array`）
+- 型: `LulcParams` を追加。`AnalysisEndpoint` に `"lulc"` を追加
+- `ApiClient` interface に**オプショナル**メソッド `getJobResultArchive?()` を追加（後方互換。既存の独自実装・テスト用 Fake はそのまま動作する）。未実装の `ApiClient` で `client.jobs.resultArchive()` / `waitArchive()` を呼んだ場合は `SateaisError` を送出する
 - 計画停止の応答（503 `MAINTENANCE`）を表す例外 `MaintenanceError` を追加。`SateaisApiError` のサブクラスなので、今の `instanceof SateaisApiError` はそのまま効く。`retryAfter` で `Retry-After` を秒の数で読める（秒と HTTP の日付の両方を受け、無い・読めないときは `undefined`）。投入は、二重の投入を避けるため自動で送り直さない
 - 実行元の名乗り `X-SateAIs-Client: sateais-js/<version>` を送る。既定で送るのは Node.js 互換の環境だけで、ブラウザでは送らない。今の API の CORS が許すヘッダは `Authorization` と `Content-Type` だけで、ブラウザで送ると事前の確かめ（preflight）で全部の呼び出しが落ちるため。`new Client({ sendClientHeader: true })` / `false` で選べる
 
 ### Changed
 
+- `client.jobs.wait()` は、完了したジョブの `result_path` が zip（`lulc` など）を指す場合、GeoJSON を取りに行かず `SateaisError` を送出して `waitArchive` を案内する（従来は `ResponseParseError` 等の分かりにくいエラーになっていた）
 - `jobs.wait` の `intervalMs` の既定を 60 秒から 30 秒に変更。指定した値は今のまま効く
-- `jobs.wait` は、計画停止の応答が返ってもジョブを失敗にせず、`Retry-After`（1 時間まで）と `intervalMs` の大きいほう（1 秒以上）だけ待って続ける。`timeoutMs` は守る。ほかの 5xx は今のまま例外になる
+- `jobs.wait` / `jobs.waitArchive` は、計画停止の応答が返ってもジョブを失敗にせず、`Retry-After`（1 時間まで）と `intervalMs` の大きいほう（1 秒以上）だけ待って続ける。`timeoutMs` は守る。ほかの 5xx は今のまま例外になる
+- `ResponseParseError` を、結果の zip を取ったときに 2xx でも中身が zip でない場合にも送出する
 
 ### Fixed
 

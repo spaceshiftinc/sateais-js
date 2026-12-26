@@ -10,7 +10,7 @@
  * │   ├── NotFoundError                （404 / 410）
  * │   ├── RateLimitError               （429）
  * │   └── MaintenanceError             （503 MAINTENANCE: retryAfter）
- * ├── ResponseParseError               （2xx 応答ボディの JSON パース失敗: status）
+ * ├── ResponseParseError               （2xx 応答ボディが JSON / zip でない: status）
  * ├── JobFailedError                   （wait() 中に failed: errorCode / errorMessage）
  * └── JobTimeoutError                  （wait() タイムアウト）
  * ```
@@ -117,13 +117,13 @@ export class MaintenanceError extends SateaisApiError {
 }
 
 /**
- * 2xx 応答のボディが JSON としてパースできなかった場合の例外
+ * 2xx 応答のボディが、期待した形式（JSON、結果アーカイブなら zip）でなかった場合の例外
  *
  * これは API のアプリケーションエラー（{@link SateaisApiError}）ではなく、
- * transport / パース層の問題を表す。サーバが想定外の非 JSON を返した場合などに
+ * transport / パース層の問題を表す。サーバが想定外の形式を返した場合などに
  * 送出され、`HTTP_<status>` のような誤解を招くコードは持たない。
  *
- * なお `204 No Content` / `205 Reset Content` や空ボディの 2xx は「正常な空応答」
+ * なお JSON を待つ呼び出しでは、`204 No Content` / `205 Reset Content` や空ボディの 2xx は「正常な空応答」
  * として扱われ、本例外は送出されない（`undefined` が返る）。
  */
 export class ResponseParseError extends SateaisError {

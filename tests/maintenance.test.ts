@@ -179,6 +179,26 @@ describe("jobs.wait: メンテナンス中は待ち続ける（fake timers）", 
     expect(onPoll).toHaveBeenCalledTimes(1);
   });
 
+  it("zip の結果でも、問い合わせと取得のどちらで止まっても待つ。既定の間隔も wait と同じ", async () => {
+    const zip = new Uint8Array([0x50, 0x4b, 3, 4]);
+    fake.getJob
+      .mockResolvedValueOnce(job("processing"))
+      .mockRejectedValueOnce(maintenance(60))
+      .mockResolvedValue({
+        ...job("completed"),
+        result_path: "/api/v1/jobs/j1/result.zip",
+      });
+    fake.getJobResultArchive
+      .mockRejectedValueOnce(maintenance(90))
+      .mockResolvedValue(zip);
+    const start = Date.now();
+    const promise = client.jobs.waitArchive("j1");
+    await vi.runAllTimersAsync();
+    expect(await promise).toEqual(zip);
+    expect(Date.now() - start).toBe((30 + 60 + 90) * 1_000);
+    expect(fake.getJobResultArchive).toHaveBeenCalledTimes(2);
+  });
+
   it("Retry-After が timeoutMs より長くても timeoutMs で抜ける", async () => {
     fake.getJob.mockRejectedValue(maintenance(3_600));
     const start = Date.now();
