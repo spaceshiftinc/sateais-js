@@ -10,7 +10,7 @@
  * │   ├── NotFoundError                （404 / 410）
  * │   ├── RateLimitError               （429）
  * │   └── MaintenanceError             （503 MAINTENANCE: retryAfter）
- * ├── ResponseParseError               （2xx 応答ボディの JSON パース失敗: status）
+ * ├── ResponseParseError               （2xx 応答ボディが JSON / zip でない: status）
  * ├── JobFailedError                   （wait() 中に failed: errorCode / errorMessage）
  * └── JobTimeoutError                  （wait() タイムアウト）
  * ```
