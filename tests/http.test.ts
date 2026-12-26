@@ -259,6 +259,24 @@ describe("HttpApiClient: ヘッダ・URL・ボディ", () => {
     expect(Array.from(res)).toEqual(Array.from(bytes));
   });
 
+  it.each([
+    ["HTML", "<html>expired</html>"],
+    ["空", ""],
+  ])(
+    "getJobResultArchive は 2xx でも中身が zip でなければ（%s）ResponseParseError にする",
+    async (_, body) => {
+      const fetchMock = vi.fn().mockResolvedValue(makeResponse(200, body));
+      const client = makeClient(fetchMock);
+
+      const err = await client.getJobResultArchive("j1").catch((e) => e);
+      expect(err).toBeInstanceOf(ResponseParseError);
+      expect(err).toMatchObject({
+        status: 200,
+        message: "Expected a zip archive in response body",
+      });
+    },
+  );
+
   it("getJobResultArchive は非 OK レスポンスをエラー envelope どおりに変換する", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       makeResponse(

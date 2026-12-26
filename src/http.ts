@@ -237,9 +237,25 @@ const readJsonBody = async <T>(response: Response): Promise<T> => {
   }
 };
 
-/** 成功レスポンスのボディをバイト列として読む */
-const readBinaryBody = async (response: Response): Promise<Uint8Array> =>
-  new Uint8Array(await response.arrayBuffer());
+/**
+ * 成功レスポンスのボディを zip のバイト列として読む
+ *
+ * 署名付き URL の失効ページなどが 200 で返ったときに、それを zip として渡さないよう、
+ * 先頭のマジックナンバー（`PK`）だけ確かめる。
+ *
+ * @param response 2xx のレスポンス
+ * @throws {@link ResponseParseError} ボディが zip でない場合
+ */
+const readZipBody = async (response: Response): Promise<Uint8Array> => {
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+    throw new ResponseParseError({
+      status: response.status,
+      message: "Expected a zip archive in response body",
+    });
+  }
+  return bytes;
+};
 
 /**
  * `Retry-After` ヘッダ（秒の整数か HTTP の日付）を秒に変換する
@@ -310,7 +326,7 @@ export class HttpApiClient implements ApiClient {
       "GET",
       `/jobs/${encodeURIComponent(jobId)}/result.zip`,
       undefined,
-      readBinaryBody,
+      readZipBody,
     );
   }
 

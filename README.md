@@ -222,7 +222,7 @@ const zip2 = await client.jobs.resultArchive(jobId);    // 完了済ジョブの
 | `RateLimitError` | 429（レート制限） |
 | `MaintenanceError` | 503 `MAINTENANCE`（計画停止）。`retryAfter` に再開の目安までの秒（無ければ `undefined`） |
 | `SateaisApiError` | 上記以外の HTTP エラー（`status` / `code` / `message` を保持） |
-| `ResponseParseError` | 2xx 応答のボディが JSON でない（`status` を保持。transport / パース層の問題） |
+| `ResponseParseError` | 2xx 応答のボディが期待した形式（JSON。zip の結果なら zip）でない（`status` を保持。transport / パース層の問題） |
 | `JobFailedError` | `wait()` 中にジョブが failed / 終端外ステータス（`errorCode` / `errorMessage` を保持） |
 | `JobTimeoutError` | `wait()` がタイムアウト |
 

@@ -80,7 +80,7 @@ export interface ApiClient {
 - タイムアウト（`AbortController`）。`timeoutMs` が正の有限値のときだけ有効で、`0` / 負値 / 非有限値は無効化として扱う。リトライは行わず、各リクエストは単発で送出する
 - 非有限値を含むレスポンスの安全パース（文字列リテラルの外側の `NaN` / `Infinity` / `-Infinity` を `null` 置換。配列要素も対象。文字列値は破壊しない。Python 側 `float('nan')` / `float('inf')` 対策）
 - エラー envelope（`{ "error": { "code", "message" } }`）→ 例外へのマッピング（`code` は非文字列でも `String` 正規化）
-- 2xx でボディが非 JSON の場合は `ResponseParseError`（transport / パース層の問題）。`204` / `205` / 空ボディは正常な空応答として `undefined` を返す
+- 2xx でボディが非 JSON の場合（結果アーカイブでは zip でない場合）は `ResponseParseError`（transport / パース層の問題）。JSON では、`204` / `205` / 空ボディは正常な空応答として `undefined` を返す
 - 結果アーカイブ（`result.zip`）は JSON パースせず `arrayBuffer()` で読み、`Uint8Array` で返す。成功時のボディの読み方だけを差し替え、認証・タイムアウト・エラー envelope のマッピングは JSON と共通
 
 `Client` は `ApiClient` を受け取って動くため、テストでは Fake 実装を注入できます。
@@ -165,7 +165,7 @@ SateaisError                         （基底）
 │   ├── NotFoundError                （404 / 410）
 │   ├── RateLimitError               （429）
 │   └── MaintenanceError             （503 MAINTENANCE: retryAfter）
-├── ResponseParseError               （2xx 応答ボディの JSON パース失敗: status）
+├── ResponseParseError               （2xx 応答ボディが JSON / zip でない: status）
 ├── JobFailedError                   （wait() 中に failed / 終端外ステータス: errorCode / errorMessage）
 └── JobTimeoutError                  （wait() タイムアウト）
 ```

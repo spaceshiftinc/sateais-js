@@ -228,7 +228,7 @@ All exceptions inherit from the base class `SateaisError`.
 | `RateLimitError` | 429 (rate limited) |
 | `MaintenanceError` | 503 `MAINTENANCE` (planned maintenance). `retryAfter` holds the seconds until the expected resumption (`undefined` if unavailable) |
 | `SateaisApiError` | Other HTTP errors (holds `status` / `code` / `message`) |
-| `ResponseParseError` | A 2xx response body is not JSON (holds `status`; transport / parse layer issue) |
+| `ResponseParseError` | A 2xx response body is not in the expected format (JSON, or zip for a zip result) (holds `status`; transport / parse layer issue) |
 | `JobFailedError` | Job failed / non-progress terminal status during `wait()` (holds `errorCode` / `errorMessage`) |
 | `JobTimeoutError` | `wait()` timed out |
 
