@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+土地利用・土地被覆分類（`lulc`）と盛土検知（`embankment`）、計画停止への対応が主な内容。
+
 ### Added
 
 - SDK: 土地利用・土地被覆分類 `client.analyze.lulc(...)` / `client.preview.lulc(...)` を追加（`POST /analyze/lulc`）。Sentinel-2 + Sentinel-1 の 12 ヶ月分の画像から polygon のバウンディングボックスを 15 クラスに分類する。入力は `polygon` + `month`（`YYYY-MM`、偶数月のみ）で、`satellite_id` は省略時 `"sentinel-2"` を補完する
