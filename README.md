@@ -129,8 +129,8 @@ await client.analyze.lulc({
 | --- | --- | --- |
 | `newbuilding` / `disappearbuilding` | 30000 km² | — |
 | `timeseries` | 50 km² | `date_start`〜`date_end` は 3 年以内 |
-| `lulc` | 0.5〜350 km²（**バウンディングボックス**の面積） | `month` は偶数月のみ・`2018-02` 以降・終了済みの月 |
-| `embankment` | 0.1〜12,500 km² | `date_start`〜`date_end` は最大 1,095 日（3 年） |
+| `lulc` | 0.5〜700 km²（**バウンディングボックス**の面積） | `month` は偶数月のみ・`2018-02` 以降・終了済みの月 |
+| `embankment` | 0.1〜12,500 km²（**バウンディングボックス**の面積） | — |
 
 > `ship` / `oilslick` は単一シーン処理のため面積上限はありません。`polygon`+`date` 指定時は
 > `date` を基準に ±14 日以内で最も近いシーンを自動選択します。

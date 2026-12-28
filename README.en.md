@@ -132,8 +132,8 @@ The `polygon` area and the date range have server-side limits (jobs exceeding th
 | --- | --- | --- |
 | `newbuilding` / `disappearbuilding` | 30000 km² | — |
 | `timeseries` | 50 km² | `date_start`–`date_end` within 3 years |
-| `lulc` | 0.5–350 km² (area of the **bounding box**) | `month` must be an even month, `2018-02` or later, and already ended |
-| `embankment` | 0.1–12,500 km² | `date_start`–`date_end` up to 1,095 days (3 years) |
+| `lulc` | 0.5–700 km² (area of the **bounding box**) | `month` must be an even month, `2018-02` or later, and already ended |
+| `embankment` | 0.1–12,500 km² (area of the **bounding box**) | — |
 
 > `ship` / `oilslick` process a single scene, so they have no area limit. With `polygon`+`date`,
 > the nearest scene within ±14 days of `date` is selected automatically.

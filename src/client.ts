@@ -373,7 +373,7 @@ export class AnalyzeResource {
    *
    * Sentinel-2 + Sentinel-1 の 12 ヶ月分の画像から、`polygon` のバウンディング
    * ボックスを 10m 画素ごとに 15 クラスへ分類する。バウンディングボックスの面積は
-   * 0.5〜350km²、`month` は偶数月のみ（いずれも違反時は API が `ValidationError`）。
+   * 0.5〜700km²、`month` は偶数月のみ（いずれも違反時は API が `ValidationError`）。
    *
    * 結果は GeoJSON ではなく zip のため、{@link JobsResource.waitArchive} /
    * {@link JobsResource.resultArchive} で取得する。
@@ -393,8 +393,8 @@ export class AnalyzeResource {
    * 盛土検知ジョブを投入する（`embankment`、Sentinel-2 版）
    *
    * 期間の両端付近から AOI 内の雲が少ない Sentinel-2 シーンを 1 枚ずつ選んで比較し、
-   * 盛土とみられる範囲をポリゴンで返す。`polygon` の面積は 0.1〜12,500km²、期間は
-   * 最大 1,095 日（いずれも違反時は API が `ValidationError`）。解析・課金されるのは
+   * 盛土とみられる範囲をポリゴンで返す。バウンディングボックスの面積は
+   * 0.1〜12,500km²（違反時は API が `ValidationError`）。解析・課金されるのは
    * Sentinel-2 タイル 1 枚分のみで、その割合は完了後のジョブの `coverage` で分かる。
    *
    * 結果は GeoJSON（properties は `area_sqm` / `confidence`）のため、

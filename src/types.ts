@@ -99,7 +99,7 @@ export interface PolygonPeriodParams {
  * （`"2026-08"` なら 2025-09-01〜2026-08-31）で、Sentinel-2 L2A と
  * Sentinel-1 RTC を併用して 10m 画素ごとに 15 クラスへ分類する。
  *
- * - `polygon` の **バウンディングボックス** 全体が解析・課金対象（0.5〜350km²）
+ * - `polygon` の **バウンディングボックス** 全体が解析・課金対象（0.5〜700km²）
  * - `month` は偶数月のみ・`2018-02` 以降・終了済みの月（いずれも違反時は API が `ValidationError`）
  * - 結果は GeoJSON ではなく `.zip`（`classes.tif` / `class_stats.json` / `legend.json` / `visual.png`）。
  *   `client.jobs.resultArchive()` / `client.jobs.waitArchive()` で取得する
@@ -123,7 +123,7 @@ export interface LulcParams {
  * polygon + 期間パターンのみ。期間の両端付近から AOI 内の雲が少ない Sentinel-2 L2A
  * シーンを 1 枚ずつ選び、2 時期を比較して盛土とみられる範囲をポリゴンで返す。
  *
- * - `polygon` の面積は 0.1〜12,500km²、期間は最大 1,095 日（3 年）（違反時は API が `ValidationError`）
+ * - `polygon` の **バウンディングボックス** の面積は 0.1〜12,500km²（違反時は API が `ValidationError`）
  * - 解析するのは Sentinel-2 タイル 1 枚分のみ。範囲がタイルをまたぐと外側は解析も課金もされず、
  *   その割合は `coverage` で分かる
  * - Sentinel-2 のため `orbit_direction` は受け付けない（指定すると SDK が `ValidationError`）
