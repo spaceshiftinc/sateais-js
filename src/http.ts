@@ -10,6 +10,7 @@
 import {
   AuthenticationError,
   InsufficientCreditsError,
+  MaintenanceError,
   NotFoundError,
   RateLimitError,
   ResponseParseError,
@@ -53,6 +54,14 @@ export interface ApiClient {
   getJob(jobId: string): Promise<JobStatusResponse>;
   /** ジョブの結果を GeoJSON で取得する（`GET /jobs/{job_id}/result.geojson`）。 */
   getJobResult(jobId: string): Promise<GeoJSONResponse>;
+  /**
+   * ジョブの結果アーカイブ（zip）をバイト列で取得する（`GET /jobs/{job_id}/result.zip`）。
+   *
+   * `lulc` など GeoJSON ではなくファイル一式を返すジョブ用。後方互換のため
+   * オプショナル（既存の `ApiClient` 実装を壊さない）。未実装の実装で
+   * `client.jobs.resultArchive()` / `waitArchive()` を呼ぶと {@link SateaisError} になる。
+   */
+  getJobResultArchive?(jobId: string): Promise<Uint8Array>;
 }
 
 /** {@link HttpApiClient} の設定 */
@@ -65,7 +74,33 @@ export interface HttpApiClientConfig {
   timeoutMs: number;
   /** 差し替え可能な fetch 実装。 */
   fetch: typeof fetch;
+  /**
+   * `X-SateAIs-Client` ヘッダを送るか。既定は Node.js 互換の環境なら送り、
+   * ブラウザなら送らない（{@link isServerRuntime}）。
+   */
+  sendClientHeader?: boolean;
 }
+
+/**
+ * CORS の無い、Node.js 互換のサーバー側の実行環境か
+ *
+ * 今の API の CORS は `X-SateAIs-Client` を許していないため、ブラウザで送ると
+ * preflight で全リクエストが落ちる。確かにサーバー側と言える環境だけを通し、
+ * 判定できない環境はブラウザとして扱う。`document` / `WorkerGlobalScope` は、
+ * `process` も持つブラウザ（Electron の renderer など）を除くために見る。
+ */
+const isServerRuntime = (): boolean => {
+  const scope = globalThis as {
+    process?: { versions?: { node?: string } };
+    document?: unknown;
+    WorkerGlobalScope?: unknown;
+  };
+  return (
+    typeof scope.process?.versions?.node === "string" &&
+    scope.document === undefined &&
+    scope.WorkerGlobalScope === undefined
+  );
+};
 
 /** JSON で出現しうる非有限リテラル（長い順に並べ、最長一致を優先する）。 */
 const NON_FINITE_LITERALS = ["-Infinity", "Infinity", "NaN"] as const;
@@ -170,12 +205,84 @@ const mapApiError = (
   return new SateaisApiError(options);
 };
 
+/**
+ * 成功レスポンスのボディを JSON としてパースする
+ *
+ * 204 / 205 や空ボディの 2xx は「正常な空応答」として `undefined` を返す。
+ *
+ * @param response 2xx のレスポンス
+ * @throws {@link ResponseParseError} ボディが JSON でない場合
+ */
+const readJsonBody = async <T>(response: Response): Promise<T> => {
+  const text = await response.text();
+  if (
+    response.status === 204 ||
+    response.status === 205 ||
+    text.trim() === ""
+  ) {
+    return undefined as T;
+  }
+  try {
+    return parseJsonSafe<T>(text);
+  } catch (parseError) {
+    // 成功レスポンスのボディが非 JSON の場合、生の SyntaxError を
+    // ネットワークエラー扱いにせず ResponseParseError として送出する
+    // （API のアプリケーションエラーではなく transport / パース層の問題）
+    const detail =
+      parseError instanceof Error ? parseError.message : String(parseError);
+    throw new ResponseParseError({
+      status: response.status,
+      message: `Invalid JSON in response body: ${detail}`,
+    });
+  }
+};
+
+/**
+ * 成功レスポンスのボディを zip のバイト列として読む
+ *
+ * 署名付き URL の失効ページなどが 200 で返ったときに、それを zip として渡さないよう、
+ * 先頭のマジックナンバー（`PK`）だけ確かめる。
+ *
+ * @param response 2xx のレスポンス
+ * @throws {@link ResponseParseError} ボディが zip でない場合
+ */
+const readZipBody = async (response: Response): Promise<Uint8Array> => {
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+    throw new ResponseParseError({
+      status: response.status,
+      message: "Expected a zip archive in response body",
+    });
+  }
+  return bytes;
+};
+
+/**
+ * `Retry-After` ヘッダ（秒の整数か HTTP の日付）を秒に変換する
+ *
+ * @param value ヘッダの値
+ * @returns 秒数。無い・読めないときは `undefined`
+ */
+const parseRetryAfter = (value: string | null): number | undefined => {
+  if (value === null) return undefined;
+  let seconds = Number.NaN;
+  if (/^\d+$/.test(value)) {
+    seconds = Number(value);
+  } else if (/^[A-Z][a-z]{2}, .+ GMT$/.test(value)) {
+    // Date.parse は "-5" なども日付と読むため、HTTP の日付の形だけを渡す
+    seconds = Math.max(0, Math.ceil((Date.parse(value) - Date.now()) / 1_000));
+  }
+  return Number.isFinite(seconds) ? seconds : undefined;
+};
+
 /** 標準 `fetch` を用いた {@link ApiClient} の具体実装 */
 export class HttpApiClient implements ApiClient {
   private readonly config: HttpApiClientConfig;
+  private readonly sendClientHeader: boolean;
 
   constructor(config: HttpApiClientConfig) {
     this.config = config;
+    this.sendClientHeader = config.sendClientHeader ?? isServerRuntime();
   }
 
   submitAnalysis(
@@ -214,39 +321,57 @@ export class HttpApiClient implements ApiClient {
     );
   }
 
+  getJobResultArchive(jobId: string): Promise<Uint8Array> {
+    return this.request(
+      "GET",
+      `/jobs/${encodeURIComponent(jobId)}/result.zip`,
+      undefined,
+      readZipBody,
+    );
+  }
+
   /**
    * 認証・共通ヘッダーを生成する
    *
    * `Content-Type: application/json` はボディを送るリクエスト（POST）にのみ付与する。
    * ボディの無い GET に付けると厳格な WAF / プロキシが弾くことがあるため。
-   * （`User-Agent` はブラウザの禁止ヘッダで fetch に無視されるが、Node では有効。）
+   *
+   * `User-Agent` はサーバー側の環境でだけ付ける。指定した値を実際に送るブラウザでは、
+   * `X-SateAIs-Client` と同じく API の CORS に当たり、preflight で落ちうるため。
+   *
+   * `X-SateAIs-Client` は、API が実行元の判定に `User-Agent` より優先して使う名乗り。
    *
    * @param hasBody リクエストボディを送るか
    */
   private authHeaders(hasBody: boolean): Record<string, string> {
+    const clientToken = `sateais-js/${VERSION}`;
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.config.apiKey}`,
-      "User-Agent": `sateais-js/${VERSION}`,
     };
+    if (isServerRuntime()) headers["User-Agent"] = clientToken;
+    if (this.sendClientHeader) headers["X-SateAIs-Client"] = clientToken;
     if (hasBody) headers["Content-Type"] = "application/json";
     return headers;
   }
 
   /**
-   * リクエストを送信し、JSON レスポンスをパースして返す
+   * リクエストを送信し、成功レスポンスのボディを読んで返す
    *
    * 非 OK レスポンスはエラー envelope を解釈して {@link SateaisApiError} 系に変換する。
    * ネットワークエラー・タイムアウトは {@link SateaisError} に変換する（リトライしない）。
+   * タイムアウトはボディの読み出し完了までを対象にする。
    *
    * @param method HTTP メソッド
    * @param path ベース URL からの相対パス（先頭スラッシュ付き）
    * @param body リクエストボディ（GET では省略）
-   * @returns パース済みレスポンス
+   * @param readBody 成功レスポンスのボディの読み方。既定は JSON パース
+   * @returns 読み出したレスポンスボディ
    */
   private async request<T>(
     method: string,
     path: string,
     body?: unknown,
+    readBody: (response: Response) => Promise<T> = readJsonBody,
   ): Promise<T> {
     const url = `${this.config.baseUrl}${path}`;
     const hasBody = body !== undefined;
@@ -269,30 +394,8 @@ export class HttpApiClient implements ApiClient {
       });
 
       if (response.ok) {
-        const text = await response.text();
-        // 204 / 205 や空ボディの 2xx は「正常な空応答」として扱う
-        if (
-          response.status === 204 ||
-          response.status === 205 ||
-          text.trim() === ""
-        ) {
-          return undefined as T;
-        }
-        try {
-          return parseJsonSafe<T>(text);
-        } catch (parseError) {
-          // 成功レスポンスのボディが非 JSON の場合、生の SyntaxError を
-          // ネットワークエラー扱いにせず ResponseParseError として送出する
-          // （API のアプリケーションエラーではなく transport / パース層の問題）
-          const detail =
-            parseError instanceof Error
-              ? parseError.message
-              : String(parseError);
-          throw new ResponseParseError({
-            status: response.status,
-            message: `Invalid JSON in response body: ${detail}`,
-          });
-        }
+        // return await にしないと読み出し中の失敗が下の catch を素通りする
+        return await readBody(response);
       }
 
       throw await this.toApiError(response);
@@ -322,6 +425,14 @@ export class HttpApiClient implements ApiClient {
       // JSON でない場合は生テキストをメッセージとして扱う
     }
 
+    if (response.status === 503 && code === "MAINTENANCE") {
+      return new MaintenanceError({
+        code,
+        message,
+        status: response.status,
+        retryAfter: parseRetryAfter(response.headers.get("Retry-After")),
+      });
+    }
     return mapApiError(response.status, code, message);
   }
 

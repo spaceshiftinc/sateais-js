@@ -115,7 +115,7 @@ CI/CD は GitHub Actions で自動化されています。
 4. `develop` → `main` の PR をマージ → `npm` 環境の承認 → npm へ公開（`npm publish --access public`）。
    `version` が npm 上に未存在のときだけ publish される（**再公開ガード**。version 据え置きのまま
    main にマージしても二重公開は起きない）
-5. 公開後に `v<version>` タグを自動付与
+5. 公開後に `v<version>` タグを自動付与し、CHANGELOG の該当節をノートにした GitHub Release を自動作成
 
 > `main` マージ＝リリースです。公開したい変更は必ず手順 1 で version を上げてください。
 > npm へはトークンを使わず、trusted publishing（GitHub の OIDC）で公開します。npm の `@sateais/sdk` の
@@ -140,6 +140,6 @@ provenance は、どちらも trusted publishing が自動で付けます。
 | --- | --- | --- |
 | feature/* → PR（develop/main 向け） | 型 / Lint / Format / ビルド / テスト / pack 検証（Node 18 / 20 / 24） | — |
 | `develop` push | Verdaccio で publish → install → import スモーク（使い捨て） | Verdaccio（CI 内） |
-| `main` push | 再公開ガード付き publish + `v<version>` タグ付与 | npm（public） |
+| `main` push | 再公開ガード付き publish + `v<version>` タグ付与 + GitHub Release 作成 | npm（public） |
 
 > dev スナップショット版は Verdaccio 上で使い捨てのため保持されません。
